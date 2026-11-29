@@ -106,10 +106,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
+        "enabled",
         "minDuration",
         "maxDuration"
       ],
       "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
         "minDuration": {
           "type": "string",
           "minLength": 1

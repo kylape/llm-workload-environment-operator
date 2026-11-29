@@ -33,6 +33,8 @@ spec:
               value: {{ .Values.platform | quote }}
             - name: ARGOCD_NAMESPACE
               value: {{ .Values.argocd.namespace | quote }}
+            - name: LWE_EXPIRATION_ENABLED
+              value: {{ .Values.expiration.enabled | toString | quote }}
             - name: LWE_MIN_DURATION
               value: {{ .Values.expiration.minDuration | quote }}
             - name: LWE_MAX_DURATION

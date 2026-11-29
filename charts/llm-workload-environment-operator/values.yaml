@@ -16,6 +16,8 @@ argocd:
   namespace: ""
 
 expiration:
+  # Disable for installations whose workloads are reclaimed by an idle controller.
+  enabled: true
   # Go time.Duration strings. Omitted LWE durations use minDuration.
   minDuration: 15m
   maxDuration: 72h

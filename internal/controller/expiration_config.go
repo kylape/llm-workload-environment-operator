@@ -3,6 +3,7 @@ package controller
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 )
 
@@ -14,6 +15,7 @@ const (
 
 // ExpirationConfig bounds the lifetime users can request for an environment.
 type ExpirationConfig struct {
+	Enabled bool
 	Minimum time.Duration
 	Maximum time.Duration
 }
@@ -23,8 +25,16 @@ func ExpirationConfigFromEnv(getenv func(string) string) (ExpirationConfig, erro
 		getenv = os.Getenv
 	}
 	config := ExpirationConfig{
+		Enabled: true,
 		Minimum: DefaultMinimumEnvironmentDuration,
 		Maximum: DefaultMaximumEnvironmentDuration,
+	}
+	if value := getenv("LWE_EXPIRATION_ENABLED"); value != "" {
+		enabled, err := strconv.ParseBool(value)
+		if err != nil {
+			return ExpirationConfig{}, fmt.Errorf("LWE_EXPIRATION_ENABLED must be a boolean: %w", err)
+		}
+		config.Enabled = enabled
 	}
 	if value := getenv("LWE_MIN_DURATION"); value != "" {
 		duration, err := time.ParseDuration(value)

@@ -66,6 +66,7 @@ class HelmChartTests(unittest.TestCase):
         env = environment(objects)
         self.assertEqual(env["PLATFORM"], "")
         self.assertEqual(env["ARGOCD_NAMESPACE"], "")
+        self.assertEqual(env["LWE_EXPIRATION_ENABLED"], "true")
         self.assertEqual(env["KUEUE_ADMISSION_ENABLED"], "true")
         self.assertEqual(env["KUEUE_ADMISSION_VALIDATION_ENABLED"], "true")
         self.assertEqual(json.loads(env["KUEUE_NAMESPACE_LABELS"]), {})
@@ -78,6 +79,10 @@ class HelmChartTests(unittest.TestCase):
                     "livenessProbe", "readinessProbe"):
             self.assertEqual(pod["containers"][0][key], original["containers"][0][key])
         self.assertIn("@sha256:", pod["containers"][0]["image"])
+
+    def test_expiration_can_be_disabled_for_idle_reclamation(self):
+        env = environment(resources({"expiration": {"enabled": False}}))
+        self.assertEqual(env["LWE_EXPIRATION_ENABLED"], "false")
 
     def test_namespace_and_scheduling_overrides(self):
         values = {"replicaCount": 2, "imagePullSecrets": [{"name": "registry-auth"}],
@@ -141,6 +146,7 @@ class HelmChartTests(unittest.TestCase):
 
     def test_invalid_values_fail_before_rendering(self):
         invalid = [
+            {"expiration": {"enabled": "false"}},
             {"platform": "eks"},
             {"argocd": {"namespace": "Bad_Namespace"}},
             {"kueue": {"admissionEnabled": "false"}},

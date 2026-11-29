@@ -1,0 +1,50 @@
+# cert-manager Certificate chain for the pod-topology webhook's serving TLS.
+# A long-lived self-signed CA is the trust anchor so the caBundle that
+# cainjector puts on the MutatingWebhookConfiguration stays stable across
+# serving-cert renewals.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: lwe-webhook-selfsign
+  namespace: llm-workload-environment-operator
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: lwe-webhook-ca
+  namespace: llm-workload-environment-operator
+spec:
+  isCA: true
+  commonName: lwe-webhook-ca
+  secretName: lwe-webhook-ca-tls
+  duration: 87600h # 10 years
+  issuerRef:
+    name: lwe-webhook-selfsign
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: lwe-webhook-ca-issuer
+  namespace: llm-workload-environment-operator
+spec:
+  ca:
+    secretName: lwe-webhook-ca-tls
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: lwe-webhook-serving
+  namespace: llm-workload-environment-operator
+spec:
+  secretName: lwe-webhook-tls
+  duration: 8760h # 1 year
+  renewBefore: 720h # 30 days
+  dnsNames:
+    - llm-workload-environment-operator-webhook.llm-workload-environment-operator.svc
+    - llm-workload-environment-operator-webhook.llm-workload-environment-operator.svc.cluster.local
+  issuerRef:
+    name: lwe-webhook-ca-issuer
+    kind: Issuer

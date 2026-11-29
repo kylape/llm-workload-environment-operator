@@ -11,6 +11,8 @@ import (
 	environmentcontroller "github.com/kylape/llm-workload-environment-operator/internal/controller"
 	environmentplatform "github.com/kylape/llm-workload-environment-operator/internal/platform"
 	environmentvcluster "github.com/kylape/llm-workload-environment-operator/internal/vcluster"
+	environmentwebhook "github.com/kylape/llm-workload-environment-operator/internal/webhook"
+	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -141,11 +143,20 @@ func main() {
 		ctrl.Log.Error(err, "unable to create controller")
 		os.Exit(1)
 	}
-	if err := manager.Add(&environmentcontroller.ExpirationMonitor{
-		Client: manager.GetClient(), APIReader: manager.GetAPIReader(),
-	}); err != nil {
-		ctrl.Log.Error(err, "unable to configure LWE expiration monitor")
-		os.Exit(1)
+	// Pod admission endpoint: injects the Kueue topology request into pods
+	// that request InfiniBand devices, so GPU and IB resources are placed
+	// on the same node. Scoped by the MutatingWebhookConfiguration to LWE
+	// environment namespaces; the handler itself is namespace-agnostic.
+	manager.GetWebhookServer().Register("/mutate--v1-pod", &webhook.Admission{
+		Handler: &environmentwebhook.PodTopology{},
+	})
+	if expiration.Enabled {
+		if err := manager.Add(&environmentcontroller.ExpirationMonitor{
+			Client: manager.GetClient(), APIReader: manager.GetAPIReader(),
+		}); err != nil {
+			ctrl.Log.Error(err, "unable to configure LWE expiration monitor")
+			os.Exit(1)
+		}
 	}
 	if err := manager.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		ctrl.Log.Error(err, "unable to configure health check")

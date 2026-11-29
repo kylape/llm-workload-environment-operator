@@ -168,19 +168,22 @@ through specific reasons such as `NamespaceCollision`, `ClusterQueueNotFound`,
 `QueueNotReady`, `KubeconfigNotReady`, `VClusterNotReady`, or
 `ReconciliationFailed`.
 
-Object deletion is represented by `metadata.deletionTimestamp`; no deletion or
-expiration condition is added.
+Object deletion is represented by `metadata.deletionTimestamp`. Automatic
+expiration records `Expired=True` and withdraws readiness and published credentials.
 
 ## Lifecycle and cleanup
 
-The operator does not implement expiration. External tools may implement
-lifespans by deleting the `LLMWorkloadEnvironment` resource.
+The operator implements environment expiration through `spec.duration` and
+`status.expirationTimestamp`; see [expiration semantics and enforcement
+requirements](expiration.md). External tools can also delete an environment.
 
-The operator uses a finalizer to delete the backing namespace. It removes the
-finalizer only after the namespace no longer exists. Deleting the namespace
-also removes the LocalQueue, vCluster, and all namespaced environment resources.
-Kubernetes garbage collection removes the environment-owned vCluster
-ClusterRoleBinding.
+The operator uses a finalizer for ordered cleanup of registration credentials,
+provider resources, the vCluster ClusterRoleBinding, and the backing namespace.
+It removes the finalizer only after cleanup completes. Expiration uses this same
+cleanup path but retains the terminal LWE record. Deleting the namespace also
+removes the LocalQueue, vCluster, and all namespaced environment resources.
+Cross-scope resources use ownership annotations and explicit cleanup; a
+namespaced LWE cannot own a cluster-scoped resource through ownerReferences.
 
 ## Delivery
 

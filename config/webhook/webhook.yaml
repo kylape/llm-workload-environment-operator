@@ -1,0 +1,41 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: llm-workload-environment-operator-pod-topology
+  annotations:
+    # cainjector fills in clientConfig.caBundle from the serving Certificate.
+    cert-manager.io/inject-ca-from: llm-workload-environment-operator/lwe-webhook-serving
+webhooks:
+  - name: pod-topology.llm.redhat.com
+    admissionReviewVersions: ["v1"]
+    # Pure function of the request, no outbound calls, never denies.
+    sideEffects: None
+    # A down webhook must never block environment workloads: without the
+    # injection, IB pods fall back to today's behavior (they queue at Kueue
+    # with "supports only TopologyAwareScheduling") instead of being
+    # rejected at admission.
+    failurePolicy: Ignore
+    timeoutSeconds: 5
+    matchPolicy: Equivalent
+    clientConfig:
+      service:
+        name: llm-workload-environment-operator-webhook
+        namespace: llm-workload-environment-operator
+        path: /mutate--v1-pod
+        port: 443
+    # Only pods in LWE environment namespaces (env-<name>), labeled with
+    # the environment name by the operator at creation.
+    namespaceSelector:
+      matchExpressions:
+        - key: llm.redhat.com/environment
+          operator: Exists
+    objectSelector: {}
+    rules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+        resources:
+          - pods
