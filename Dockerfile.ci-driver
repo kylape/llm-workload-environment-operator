@@ -1,10 +1,14 @@
 # llm-d-ci-driver: the CI job container for llm-d inference work.
 #
-# One image, three roles:
+# One image, four roles:
 #   * publish jobs — buildah (replaces the quay.io/buildah/stable +
 #     tarball-fetch bridge: this image has git)
 #   * e2e / mock-smoke jobs — the test runner: git + uv (uv manages its
 #     own pythons) + the lwe CLI for environment lifecycle
+#   * workload identity — the gha-token mint client exchanges a
+#     GitHub Actions OIDC JWT (audience from the OIDC_AUDIENCE repo
+#     secret) for a short-lived ServiceAccount token at the gha-broker
+#     service; see the gha-token-broker repo for the design
 #   * laptop repro — same tools, same versions
 #
 # Built on GitHub-hosted runners (see .github/workflows/ci-driver.yml):
@@ -16,7 +20,7 @@ WORKDIR /workspace
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN GOMAXPROCS=2 GOFLAGS=-p=1 CGO_ENABLED=0 go build -o /lwe ./cmd/lwe
+RUN GOROOT= GOMAXPROCS=2 GOFLAGS=-p=1 CGO_ENABLED=0 go build -o /lwe ./cmd/lwe
 
 # buildah/stable is quay-hosted (no docker.io rate limits on the ARC
 # egress) and is the exact base the publish jobs were validated against.
@@ -32,3 +36,9 @@ RUN curl -Ls -o /usr/local/bin/kubectl "https://dl.k8s.io/release/$(curl -Ls htt
 # uv: the test suites are uv-driven; it installs and manages its own
 # CPythons, so no distro python is needed here.
 RUN curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL=/usr/local/bin sh
+# gha-token: the workload-identity mint client (stdlib-only python;
+# see files/gha-token for the source). Jobs with id-token: write use
+# it to exchange their OIDC JWT for a short-lived SA token — no
+# static kubeconfig secrets.
+COPY files/gha-token /usr/local/bin/gha-token
+RUN chmod +x /usr/local/bin/gha-token

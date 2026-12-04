@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Mint a ServiceAccount token from the GHA token broker.
+
+The CI mint client: requests a GitHub Actions OIDC token for the
+configured audience, exchanges it at the broker, and prints the
+minted access token on stdout (diagnostics go to stderr), so
+
+    token=$(gha-token)
+
+works in workflow steps. With --whoami it additionally verifies the
+minted identity against the kube API via a SelfSubjectReview (which
+any authenticated user may create — no RBAC needed).
+
+Deliberately stdlib-only: it must run in the plain base image, with
+no dependencies to install.
+
+Environment:
+  ACTIONS_ID_TOKEN_REQUEST_URL / _TOKEN
+      set by GitHub Actions on jobs with id-token: write
+  OIDC_AUDIENCE
+      the audience (a repo secret; fork PRs never see repo secrets —
+      that withholding is the fork boundary)
+  GHA_TOKEN_BROKER_URL
+      the broker, e.g.
+      https://gha-broker.ci-workload-identity.svc.cluster.local
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import ssl
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+DEFAULT_CA_FILE = "/etc/openshift-service-ca/service-ca.crt"
+DEFAULT_TTL = 600
+
+
+def err(msg: str) -> None:
+    print(f"gha-token: {msg}", file=sys.stderr)
+
+
+def oidc_token(audience: str) -> str:
+    # The request env only exists on jobs with id-token: write; its
+    # absence means either "not a GHA job" or "missing permission" —
+    # both are setup errors worth naming, not KeyErrors.
+    url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
+    token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+    if not url or not token:
+        if "GITHUB_ACTIONS" in os.environ:
+            raise SystemExit(
+                "gha-token: ACTIONS_ID_TOKEN_REQUEST_URL is not set — the job needs "
+                "'permissions: id-token: write' to mint OIDC tokens"
+            )
+        raise SystemExit(
+            "gha-token: not running inside GitHub Actions "
+            "(ACTIONS_ID_TOKEN_REQUEST_URL is unset)"
+        )
+    sep = "&" if "?" in url else "?"
+    req = urllib.request.Request(
+        f"{url}{sep}audience={urllib.parse.quote(audience)}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response:
+            value = json.load(response).get("value")
+    except (urllib.error.URLError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"gha-token: GitHub OIDC token request failed: {exc}") from exc
+    if not value:
+        raise SystemExit("gha-token: GitHub OIDC response had no token")
+    return value
+
+
+def exchange(broker: str, jwt: str, ttl: int, ca_file: str) -> dict:
+    ctx = ssl.create_default_context(cafile=ca_file)
+    req = urllib.request.Request(
+        f"{broker.rstrip('/')}/token",
+        data=json.dumps({"ttl_seconds": ttl}).encode(),
+        headers={"Authorization": f"Bearer {jwt}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, context=ctx, timeout=30) as response:
+            body = json.load(response)
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode(errors="replace")[:200]
+        raise SystemExit(f"gha-token: broker rejected the exchange: HTTP {exc.code} {detail}") from exc
+    except (urllib.error.URLError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"gha-token: broker unreachable or malformed response: {exc}") from exc
+    if body.get("token_type") != "Bearer" or not body.get("access_token"):
+        raise SystemExit("gha-token: broker response missing access_token")
+    return body
+
+
+def whoami(access_token: str, ca_file: str) -> str:
+    ca = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+    if os.path.exists(ca):
+        ca_file = ca
+    host = os.environ["KUBERNETES_SERVICE_HOST"]
+    port = os.environ.get("KUBERNETES_SERVICE_PORT_HTTPS", "443")
+    ctx = ssl.create_default_context(cafile=ca_file)
+    req = urllib.request.Request(
+        f"https://{host}:{port}/apis/authentication.k8s.io/v1/selfsubjectreviews",
+        data=b'{"apiVersion":"authentication.k8s.io/v1","kind":"SelfSubjectReview"}',
+        headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, context=ctx, timeout=30) as response:
+            return json.load(response)["status"]["userInfo"]["username"]
+    except (urllib.error.URLError, KeyError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"gha-token: SelfSubjectReview failed: {exc}") from exc
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Mint a ServiceAccount token from the GHA token broker.")
+    parser.add_argument("--audience", default=os.environ.get("OIDC_AUDIENCE", ""))
+    parser.add_argument("--broker", default=os.environ.get("GHA_TOKEN_BROKER_URL", ""))
+    parser.add_argument(
+        "--ca-file", default=DEFAULT_CA_FILE, help="CA bundle verifying the broker's serving cert"
+    )
+    parser.add_argument(
+        "--ttl", type=int, default=DEFAULT_TTL, help="requested token lifetime (seconds)"
+    )
+    parser.add_argument(
+        "--whoami", action="store_true", help="verify the minted identity via SelfSubjectReview"
+    )
+    args = parser.parse_args()
+
+    if not args.audience:
+        raise SystemExit(
+            "gha-token: no audience (OIDC_AUDIENCE unset — on fork PRs repo secrets are "
+            "withheld, which is the fork boundary working)"
+        )
+    if not args.broker.startswith("https://"):
+        raise SystemExit("gha-token: broker URL must be https://")
+
+    jwt = oidc_token(args.audience)
+    err(f"minted GitHub OIDC token for audience {args.audience} ({len(jwt)} chars)")
+    body = exchange(args.broker, jwt, args.ttl, args.ca_file)
+    err(f"broker returned {body['token_type']}, expires_in {body['expires_in']}s")
+    if args.whoami:
+        username = whoami(body["access_token"], args.ca_file)
+        err(f"whoami: {username}")
+    print(body["access_token"])
+
+
+if __name__ == "__main__":
+    main()
