@@ -77,6 +77,18 @@ func TestReconcileNamespaceEnvironment(t *testing.T) {
 		binding.Subjects[0].Name != NamespaceKubeconfigServiceAccountName || binding.Subjects[0].Namespace != namespace.Name {
 		t.Fatalf("unexpected environment access binding: %#v", binding)
 	}
+	nodeView := &rbacv1.ClusterRoleBinding{}
+	if err := client.Get(ctx, types.NamespacedName{Name: nodeViewBindingName(environment)}, nodeView); err != nil {
+		t.Fatalf("node-view ClusterRoleBinding: %v", err)
+	}
+	if nodeView.RoleRef.Kind != "ClusterRole" || nodeView.RoleRef.Name != NodeViewerRoleName ||
+		len(nodeView.Subjects) != 1 ||
+		nodeView.Subjects[0].Name != NamespaceKubeconfigServiceAccountName || nodeView.Subjects[0].Namespace != namespace.Name {
+		t.Fatalf("unexpected node-view binding: %#v", nodeView)
+	}
+	if !environmentOwns(nodeView, environment) {
+		t.Fatalf("node-view binding is not owned by the environment: %#v", nodeView.Annotations)
+	}
 	queue := &kueuev1beta2.LocalQueue{}
 	if err := client.Get(ctx, types.NamespacedName{Name: LocalQueueName, Namespace: namespace.Name}, queue); err != nil {
 		t.Fatalf("default LocalQueue: %v", err)

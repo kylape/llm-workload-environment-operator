@@ -178,6 +178,9 @@ func (r *LLMWorkloadEnvironmentReconciler) reconcileEnvironment(
 		if err := r.ensureGatewayAccess(ctx, environment, namespaceName); err != nil {
 			return r.notReady(ctx, environment, namespaceName, "ReconciliationFailed", err.Error(), 0, err)
 		}
+		if err := r.ensureNodeViewAccess(ctx, environment, namespaceName); err != nil {
+			return r.notReady(ctx, environment, namespaceName, "ReconciliationFailed", err.Error(), 0, err)
+		}
 	} else if err := r.removeLegacyVClusterAccess(ctx, environment, namespaceName); err != nil {
 		return r.notReady(ctx, environment, namespaceName, "ReconciliationFailed", err.Error(), 0, err)
 	}
@@ -887,6 +890,9 @@ func (r *LLMWorkloadEnvironmentReconciler) cleanupEnvironmentResources(
 	}
 	if environmentMode(environment) == environmentv1alpha1.EnvironmentModeNamespace {
 		if err := r.removeGatewayAccess(ctx, environment); err != nil {
+			return false, err
+		}
+		if err := r.removeNodeViewAccess(ctx, environment); err != nil {
 			return false, err
 		}
 	}
