@@ -8,3 +8,4 @@ resources:
   - environment_role.yaml
   - gateway_role.yaml
   - vcluster_role.yaml
+  - node_viewer_role.yaml

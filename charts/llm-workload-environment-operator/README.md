@@ -1,6 +1,6 @@
 # LLM Workload Environment operator Helm chart
 
-This chart installs the operator Deployment, ServiceAccount, four ClusterRoles,
+This chart installs the operator Deployment, ServiceAccount, six ClusterRoles,
 ClusterRoleBinding, and LLMWorkloadEnvironment CRD. Install one operator per
 cluster: the CRD and ClusterRole names are cluster-wide and are referenced by
 the operator. The release namespace is configurable; the chart does not create

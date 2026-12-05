@@ -335,6 +335,20 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
+  name: llm-workload-environment-node-viewer
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - nodes
+    verbs:
+      - get
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
   name: llm-workload-environment-requester
 rules:
   - apiGroups:
@@ -413,6 +427,7 @@ rules:
       - llm-workload-environment-user
       - llm-workload-environment-gateway-user
       - llm-workload-environment-vcluster
+      - llm-workload-environment-node-viewer
     verbs:
       - bind
   - apiGroups:

@@ -57,6 +57,13 @@ and Kueue queue mutation. It grants read-only access to the environment's
 LocalQueue and Workloads so users can inspect admission state. Users that
 require their own CRDs use vCluster mode.
 
+Nodes are cluster-scoped, so the namespaced binding above cannot grant
+visibility of them. Instead the operator binds the generated ServiceAccount to
+the read-only `llm-workload-environment-node-viewer` ClusterRole through a
+per-environment `<name>-node-viewer` ClusterRoleBinding. The role permits only
+`get`, `list`, and `watch` of Nodes, letting users inspect capacity, GPU
+inventory labels, taints, and allocation when sizing workloads.
+
 The operator creates a dedicated ServiceAccount in the backing namespace and
 binds it to the same environment role. Once Kubernetes populates the ServiceAccount
 token and CA, the operator builds a host-cluster kubeconfig and publishes it as
@@ -179,8 +186,9 @@ lifespans by deleting the `LLMWorkloadEnvironment` resource.
 The operator uses a finalizer to delete the backing namespace. It removes the
 finalizer only after the namespace no longer exists. Deleting the namespace
 also removes the LocalQueue, vCluster, and all namespaced environment resources.
-Kubernetes garbage collection removes the environment-owned vCluster
-ClusterRoleBinding.
+The finalizer also deletes the environment-owned vCluster and node-viewer
+ClusterRoleBindings; they are cluster-scoped, so namespace deletion does not
+collect them.
 
 ## Delivery
 

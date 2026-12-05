@@ -61,6 +61,7 @@ rules:
       - llm-workload-environment-user
       - llm-workload-environment-gateway-user
       - llm-workload-environment-vcluster
+      - llm-workload-environment-node-viewer
     verbs:
       - bind
   - apiGroups:
