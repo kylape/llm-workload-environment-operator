@@ -67,6 +67,11 @@ func main() {
 		ctrl.Log.Error(err, "invalid Argo CD registration configuration")
 		os.Exit(1)
 	}
+	vClusterNodeSelector, err := environmentcontroller.VClusterNodeSelectorFromEnv(os.Getenv)
+	if err != nil {
+		ctrl.Log.Error(err, "invalid vCluster node selector configuration")
+		os.Exit(1)
+	}
 	kueueAdmission, err := environmentcontroller.KueueAdmissionConfigFromEnv(os.Getenv)
 	if err != nil {
 		ctrl.Log.Error(err, "invalid Kueue admission configuration")
@@ -124,19 +129,20 @@ func main() {
 		kueueClient = environmentcontroller.NewKueueAdapter(manager.GetClient(), discoveryClient)
 	}
 	if err := (&environmentcontroller.LLMWorkloadEnvironmentReconciler{
-		Client:            manager.GetClient(),
-		APIReader:         manager.GetAPIReader(),
-		Scheme:            manager.GetScheme(),
-		Kueue:             kueueClient,
-		VClusterInstaller: environmentvcluster.HelmInstaller{},
-		Platform:          platform,
-		OpenShift:         openShift,
-		APIServerURL:      config.Host,
-		ArgoCDNamespace:   argoCDNamespace,
-		KueueAdmission:    &kueueAdmission,
-		HyperShift:        hyperShift,
-		Expiration:        &expiration,
-		GatewayNamespaces: gatewayNamespaces,
+		Client:               manager.GetClient(),
+		APIReader:            manager.GetAPIReader(),
+		Scheme:               manager.GetScheme(),
+		Kueue:                kueueClient,
+		VClusterInstaller:    environmentvcluster.HelmInstaller{},
+		Platform:             platform,
+		OpenShift:            openShift,
+		APIServerURL:         config.Host,
+		ArgoCDNamespace:      argoCDNamespace,
+		KueueAdmission:       &kueueAdmission,
+		HyperShift:           hyperShift,
+		Expiration:           &expiration,
+		GatewayNamespaces:    gatewayNamespaces,
+		VClusterNodeSelector: vClusterNodeSelector,
 	}).SetupWithManager(manager); err != nil {
 		ctrl.Log.Error(err, "unable to create controller")
 		os.Exit(1)

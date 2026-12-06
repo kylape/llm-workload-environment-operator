@@ -13,13 +13,16 @@ ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "charts/llm-workload-environment-operator"
 
 
-def render(values=None, namespace="chart-test", chart=CHART):
+def render(values=None, namespace="chart-test", chart=CHART, api_versions=None):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "values.yaml"
         path.write_text(yaml.safe_dump(values or {}))
+        command = ["helm", "template", "lwe", str(chart), "--namespace", namespace,
+                   "--kube-version", "1.29.0", "--values", str(path)]
+        for group in api_versions or []:
+            command += ["--api-versions", group]
         return subprocess.run(
-            ["helm", "template", "lwe", str(chart), "--namespace", namespace,
-             "--kube-version", "1.29.0", "--values", str(path)],
+            command,
             capture_output=True, text=True,
         )
 
@@ -115,6 +118,28 @@ class HelmChartTests(unittest.TestCase):
         self.assertNotIn("GATEWAY_NAMESPACES", environment(resources()))
         env = environment(resources({"gatewayNamespaces": ["openshift-ingress", "custom-gw-ns"]}))
         self.assertEqual(env["GATEWAY_NAMESPACES"], "openshift-ingress,custom-gw-ns")
+
+    def test_vcluster_node_selector_env_is_optional(self):
+        # Default: no VCLUSTER_NODE_SELECTOR env var; placement is
+        # unconstrained.
+        self.assertNotIn("VCLUSTER_NODE_SELECTOR", environment(resources()))
+        env = environment(resources({"vcluster": {"nodeSelector": "kubernetes.io/arch=amd64"}}))
+        self.assertEqual(env["VCLUSTER_NODE_SELECTOR"], "kubernetes.io/arch=amd64")
+
+    def test_scc_renders_only_with_openshift_security_api(self):
+        # On OpenShift (the security API is discoverable) the chart ships the
+        # fixed-non-root-UID SCC for vCluster environments.
+        objects = resources(None, api_versions=["security.openshift.io/v1"])
+        sccs = [obj for obj in objects if obj["kind"] == "SecurityContextConstraints"]
+        self.assertEqual(len(sccs), 1)
+        scc = sccs[0]
+        self.assertEqual(scc["metadata"]["name"], "llm-workload-environment-vcluster")
+        self.assertEqual(scc["runAsUser"]["type"], "MustRunAsNonRoot")
+        self.assertFalse(scc["allowPrivilegedContainer"])
+        self.assertIn("ALL", scc["requiredDropCapabilities"])
+        self.assertIn("persistentVolumeClaim", scc["volumes"])
+        # On plain Kubernetes nothing renders: the API is absent.
+        self.assertEqual([obj for obj in resources() if obj["kind"] == "SecurityContextConstraints"], [])
 
     def test_canonical_crd_and_clusterrole_permissions(self):
         objects = resources()

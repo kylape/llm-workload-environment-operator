@@ -89,6 +89,7 @@ select API Routes and 16-core / 128Gi / 258Gi workers across the A100 pool.
 | `platform` | Empty, `coreweave`, or `openshift`; maps to `PLATFORM` |
 | `hypershift.enabled`, `hypershift.profiles` | Opt-in hosted OpenShift provisioning with administrator-managed profiles and per-worker `workerSizes`; see [setup](../../docs/hypershift.md) |
 | `argocd.namespace` | Host Argo CD namespace for cluster Secrets; empty disables registration |
+| `vcluster.nodeSelector` | Default node selector stamped on vCluster backing namespaces (`openshift.io/node-selector`), constraining all synced host pods — e.g. `kubernetes.io/arch=amd64` on a mixed-architecture host; empty leaves placement unconstrained. Per-environment `spec.vcluster.nodeSelector` on the LLMWorkloadEnvironment overrides this default (explicit empty string selects none) |
 | `expiration.minDuration`, `expiration.maxDuration` | Accepted Go duration bounds mapped to `LWE_MIN_DURATION` and `LWE_MAX_DURATION`; defaults are `15m` and `72h` |
 | `kueue.admissionEnabled` | Main integration switch mapped to `KUEUE_ADMISSION_ENABLED`; defaults to `true` |
 | `kueue.admissionValidationEnabled` | Namespace admission check mapped to `KUEUE_ADMISSION_VALIDATION_ENABLED`; defaults to `true` |
@@ -155,6 +156,32 @@ creation to its caller. `ServerSideApply=true` supports CRD updates without
 client-side annotation size limits. The AppProject must permit the operator's
 Namespace, CustomResourceDefinition, ClusterRole, ClusterRoleBinding,
 ServiceAccount, and Deployment resources at the configured destination.
+
+## vCluster workload placement on OpenShift
+
+Two chart-managed mechanisms keep synced vCluster workloads schedulable on
+OpenShift hosts; both apply only to vCluster-mode environments.
+
+The SecurityContextConstraints object `llm-workload-environment-vcluster` is
+rendered whenever the host serves the `security.openshift.io/v1` API (plain
+Kubernetes clusters never see it). It matches the `restricted-v2` profile
+except that `runAsUser` is `MustRunAsNonRoot`: pods that request an explicit
+non-root UID — istio gateways run as 1337 — are admitted, while pods without
+one keep falling through to `restricted-v2` and its namespace-allocated UID
+ranges. Root is always rejected. For each environment the operator creates a
+Role and RoleBinding in the backing namespace granting the syncer service
+account (`vc-<name>`) permission to use this SCC; both objects are removed
+with the namespace. Installations that do not use the chart must apply the
+SCC manually on OpenShift.
+
+`vcluster.nodeSelector` (env `VCLUSTER_NODE_SELECTOR`) is stamped as the
+`openshift.io/node-selector` annotation on every vCluster backing namespace.
+OpenShift admission then injects it as a nodeSelector on every pod created in
+that namespace — including all host pods the syncer creates — which is the
+one-line fix for mixed-architecture hosts where an amd64-only image would
+otherwise land on an arm64 node. The operator only manages the annotation it
+recorded, so administrator edits are preserved, and clearing the value removes
+a previously written selector.
 
 ## CRD updates and future ownership changes
 
