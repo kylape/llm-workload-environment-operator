@@ -95,9 +95,12 @@ including `ephemeral-storage` in addition to CPU and memory.
 
 The operator installs vCluster from the pinned
 `quay.io/klape/charts/vcluster:0.0.1-combined.4` chart with the
-`quay.io/klape/vcluster:kueue-gates-37b50bb1c` control-plane image, pinned to
-`sha256:65be5418b44645e1abaebad77e90792d9e5b42ce552db6e514b8160488db67ef`.
-This build preserves host-added scheduling gates during Pod synchronization.
+`quay.io/klape/vcluster:4d04d9fbba16f2c52f17ca125efeb0a22c42b1d8` control-plane image, pinned to
+`sha256:588bc73c9b8ecd522b139d60e768fac036d735d69562d974e2732eafe2a0bc47`.
+This build preserves host-added scheduling gates during Pod synchronization and
+sends merge patches instead of full-object updates, so host-side changes made
+between observation and write — for example Kueue removing scheduling gates —
+are never raced or reverted.
 The chart
 is downloaded and checksum-verified while building the operator image, then
 installed from that bundled artifact without runtime registry access.
