@@ -47,6 +47,10 @@ spec:
               value: {{ .Values.hypershift | toJson | quote }}
             - name: KUEUE_CONFIG_REF
               value: {{ .Values.kueue.configRef | quote }}
+            {{- if .Values.vcluster.nodeSelector }}
+            - name: VCLUSTER_NODE_SELECTOR
+              value: {{ .Values.vcluster.nodeSelector | quote }}
+            {{- end }}
             {{- if .Values.gatewayNamespaces }}
             - name: GATEWAY_NAMESPACES
               value: {{ .Values.gatewayNamespaces | join "," | quote }}

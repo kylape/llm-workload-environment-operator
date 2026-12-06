@@ -144,6 +144,33 @@ clusters, vCluster mode remains not ready with condition
 `VClusterPlatformNotConfigured` until `PLATFORM` is set. This prevents
 provider-specific annotations from being applied to unrelated clusters.
 
+On OpenShift, the chart ships a `SecurityContextConstraints` object named
+`llm-workload-environment-vcluster` (rendered only when the host serves
+`security.openshift.io/v1`). It matches the `restricted-v2` profile except that
+`runAsUser` is `MustRunAsNonRoot`: the syncer service account (`vc-<name>`)
+gains admission for host pods that request an explicit non-root UID — istio
+gateways run as 1337 — while pods without one keep falling through to
+`restricted-v2` and its namespace-allocated UID ranges. Root is always
+rejected; `anyuid` is never granted. For each environment the operator creates
+a Role and RoleBinding in the backing namespace granting `use` of that SCC;
+both are namespaced, so deleting the environment removes them with the
+namespace and no finalizer or explicit cleanup is needed. This behavior was
+verified empirically against a live OpenShift host: an explicit UID of 1337
+runs, UID-less pods keep their injected namespace UIDs, and an explicit UID of
+0 is rejected.
+
+`VCLUSTER_NODE_SELECTOR` (chart value `vcluster.nodeSelector`) constrains
+where the host scheduler places synced pods. The operator stamps the value as
+the `openshift.io/node-selector` annotation on every vCluster backing
+namespace, and OpenShift admission injects it as a nodeSelector on every pod
+created there — which includes every host pod the syncer creates. This is the
+supported answer for mixed-architecture hosts, where an amd64-only image would
+otherwise land on an arm64 node: set `kubernetes.io/arch=amd64`. The operator
+records what it wrote, updates it only while it matches that record, removes it
+when the configuration is cleared, and never touches a selector an
+administrator set by hand. Other environment modes are unaffected; an empty
+value leaves placement unconstrained.
+
 ## Status
 
 Status remains deliberately compact:

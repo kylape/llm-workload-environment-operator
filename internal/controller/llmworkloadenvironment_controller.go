@@ -72,7 +72,11 @@ type LLMWorkloadEnvironmentReconciler struct {
 	// gateway infrastructure; environment credentials get read and
 	// port-forward access there. Empty means DefaultGatewayNamespaces.
 	GatewayNamespaces []string
-	SNOAPIProbe       func(context.Context, []byte) error
+	// VClusterNodeSelector is stamped as the openshift.io/node-selector
+	// annotation on vCluster backing namespaces; the syncer's host pods then
+	// carry it as a nodeSelector. Empty leaves placement unconstrained.
+	VClusterNodeSelector string
+	SNOAPIProbe          func(context.Context, []byte) error
 }
 
 func (r *LLMWorkloadEnvironmentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -319,6 +323,9 @@ func (r *LLMWorkloadEnvironmentReconciler) ensureNamespace(
 		if err := r.applyKueueNamespaceLabels(namespace); err != nil {
 			return err
 		}
+		if err := r.applyVClusterNodeSelector(namespace, environment); err != nil {
+			return err
+		}
 		return r.Create(ctx, namespace)
 	}
 	if err != nil {
@@ -348,6 +355,9 @@ func (r *LLMWorkloadEnvironmentReconciler) ensureNamespace(
 		}
 	}
 	if err := r.applyKueueNamespaceLabels(namespace); err != nil {
+		return err
+	}
+	if err := r.applyVClusterNodeSelector(namespace, environment); err != nil {
 		return err
 	}
 	changed = changed || !reflect.DeepEqual(before.Labels, namespace.Labels) || !reflect.DeepEqual(before.Annotations, namespace.Annotations)
@@ -674,6 +684,9 @@ func (r *LLMWorkloadEnvironmentReconciler) ensureVCluster(
 	})
 	if err != nil {
 		return nil, false, fmt.Errorf("ensure vCluster CSI capacity binding: %w", err)
+	}
+	if err := r.ensureVClusterSCCAccess(ctx, environment, namespace); err != nil {
+		return nil, false, err
 	}
 	publicHost := ""
 	var externalService *corev1.Service

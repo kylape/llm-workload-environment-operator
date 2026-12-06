@@ -15,6 +15,13 @@ argocd:
   # Empty disables registration. This chart does not install Argo CD.
   namespace: ""
 
+# vCluster-mode placement. nodeSelector is stamped as the
+# openshift.io/node-selector annotation on every vCluster backing namespace,
+# constraining all synced host pods (e.g. kubernetes.io/arch=amd64 on a
+# mixed-arch cluster). Empty leaves placement unconstrained.
+vcluster:
+  nodeSelector: ""
+
 expiration:
   # Go time.Duration strings. Omitted LWE durations use minDuration.
   minDuration: 15m
