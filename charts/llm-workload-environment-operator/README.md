@@ -89,7 +89,7 @@ select API Routes and 16-core / 128Gi / 258Gi workers across the A100 pool.
 | `platform` | Empty, `coreweave`, or `openshift`; maps to `PLATFORM` |
 | `hypershift.enabled`, `hypershift.profiles` | Opt-in hosted OpenShift provisioning with administrator-managed profiles and per-worker `workerSizes`; see [setup](../../docs/hypershift.md) |
 | `argocd.namespace` | Host Argo CD namespace for cluster Secrets; empty disables registration |
-| `vcluster.nodeSelector` | Node selector stamped on vCluster backing namespaces (`openshift.io/node-selector`), constraining all synced host pods — e.g. `kubernetes.io/arch=amd64` on a mixed-architecture host; empty leaves placement unconstrained |
+| `vcluster.nodeSelector` | Default node selector stamped on vCluster backing namespaces (`openshift.io/node-selector`), constraining all synced host pods — e.g. `kubernetes.io/arch=amd64` on a mixed-architecture host; empty leaves placement unconstrained. Per-environment `spec.vcluster.nodeSelector` on the LLMWorkloadEnvironment overrides this default (explicit empty string selects none) |
 | `expiration.minDuration`, `expiration.maxDuration` | Accepted Go duration bounds mapped to `LWE_MIN_DURATION` and `LWE_MAX_DURATION`; defaults are `15m` and `72h` |
 | `kueue.admissionEnabled` | Main integration switch mapped to `KUEUE_ADMISSION_ENABLED`; defaults to `true` |
 | `kueue.admissionValidationEnabled` | Namespace admission check mapped to `KUEUE_ADMISSION_VALIDATION_ENABLED`; defaults to `true` |

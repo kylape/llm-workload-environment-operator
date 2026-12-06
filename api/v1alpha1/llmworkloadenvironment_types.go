@@ -42,6 +42,22 @@ type SNOEnvironmentSpec struct {
 	MaxPods *int32 `json:"maxPods,omitempty"`
 }
 
+// VClusterEnvironmentSpec holds vCluster-mode options.
+type VClusterEnvironmentSpec struct {
+	// NodeSelector overrides the operator's configured default
+	// (VCLUSTER_NODE_SELECTOR) for this environment. The value is applied as
+	// the openshift.io/node-selector annotation on the backing namespace, so
+	// OpenShift admission injects it as a nodeSelector on every pod created
+	// there, including all host pods the vCluster syncer creates.
+	// When omitted, the operator default applies. An explicit empty string
+	// requests no selector even when a default is configured. Otherwise it
+	// is a comma-separated key=value selector such as
+	// kubernetes.io/arch=amd64; set-based requirements are not supported.
+	// The value replaces the default entirely rather than merging with it.
+	// +optional
+	NodeSelector *string `json:"nodeSelector,omitempty"`
+}
+
 // SNOSize selects a coarse-grained CPU, memory, and workload disk shape for SNO.
 type SNOSize string
 
@@ -156,6 +172,10 @@ type LLMWorkloadEnvironmentSpec struct {
 	// SNO configures an independent preinstalled Single Node OpenShift VM through the SNO provider.
 	// +optional
 	SNO *SNOEnvironmentSpec `json:"sno,omitempty"`
+
+	// VCluster configures a vCluster-mode environment.
+	// +optional
+	VCluster *VClusterEnvironmentSpec `json:"vcluster,omitempty"`
 
 	// ClusterQueue is the Kueue ClusterQueue that backs the environment's
 	// default LocalQueue.

@@ -171,6 +171,18 @@ when the configuration is cleared, and never touches a selector an
 administrator set by hand. Other environment modes are unaffected; an empty
 value leaves placement unconstrained.
 
+A per-environment override lives at `spec.vcluster.nodeSelector` and follows
+the same rules. Omitting it inherits the operator default; an explicit empty
+string requests no selector even when a default is configured (for example an
+arm-native workload on a mixed-architecture host); any other value is a
+comma-separated `key=value` selector that **replaces** the default entirely
+rather than merging with it. The value is validated during reconciliation —
+set-based requirements and malformed selectors mark the environment
+`Ready=False` with reason `InvalidVClusterNodeSelector` before any namespace
+is created — and changing it later re-stamps the backing namespace on the next
+reconcile, subject to the same preserve-administrator-edits bookkeeping as the
+operator default.
+
 ## Status
 
 Status remains deliberately compact:

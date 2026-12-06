@@ -57,6 +57,9 @@ func TestHyperShiftSchema(t *testing.T) {
 		{strings.Repeat("a", 51), LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeHyperShift}, true},
 		{strings.Repeat("b", 52), LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeHyperShift}, false},
 		{"wrong-mode", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeVCluster, HyperShift: &HyperShiftEnvironmentSpec{}}, false},
+		{"vcluster", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeVCluster, VCluster: &VClusterEnvironmentSpec{NodeSelector: ptrTo("kubernetes.io/arch=amd64")}}, true},
+		{"vcluster-empty-selector", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeVCluster, VCluster: &VClusterEnvironmentSpec{NodeSelector: ptrTo("")}}, true},
+		{"vcluster-no-options", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeVCluster, VCluster: &VClusterEnvironmentSpec{}}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			e := &LLMWorkloadEnvironment{ObjectMeta: metav1.ObjectMeta{Name: test.name, Namespace: "requests"}, Spec: test.spec}
@@ -66,6 +69,9 @@ func TestHyperShiftSchema(t *testing.T) {
 			}
 			if err != nil {
 				return
+			}
+			if test.name == "vcluster" && *e.Spec.VCluster.NodeSelector != "kubernetes.io/arch=amd64" {
+				t.Fatal("vCluster node selector was not persisted")
 			}
 			if test.name == "default" && e.Spec.Mode != EnvironmentModeNamespace {
 				t.Fatal("legacy mode default changed")
@@ -98,3 +104,5 @@ func TestHyperShiftSchema(t *testing.T) {
 		}
 	}
 }
+
+func ptrTo[T any](value T) *T { return &value }

@@ -145,6 +145,9 @@ func (r *LLMWorkloadEnvironmentReconciler) reconcileEnvironment(
 	if invalidDuration && environment.Status.ExpirationTimestamp == nil {
 		return r.notReady(ctx, environment, namespaceName, "InvalidDuration", "The requested duration is invalid; no namespace was created", 0, nil)
 	}
+	if err := ValidateVClusterNodeSelector(environment); err != nil {
+		return r.notReady(ctx, environment, namespaceName, "InvalidVClusterNodeSelector", err.Error(), 30*time.Second, nil)
+	}
 
 	if err := r.removeLegacyKubeconfigSecret(ctx, environment); err != nil {
 		return ctrl.Result{}, err
