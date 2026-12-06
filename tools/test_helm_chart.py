@@ -153,6 +153,14 @@ class HelmChartTests(unittest.TestCase):
             if obj["kind"] == "ClusterRole":
                 expected[obj["metadata"]["name"]] = obj["rules"]
         self.assertEqual(roles, expected)
+        # The operator grants each vCluster environment's syncer service
+        # account use of the SCC; RBAC escalation prevention rejects that
+        # Role unless the operator itself holds the permission.
+        operator_rules = roles["llm-workload-environment-operator"]
+        scc_rules = [r for r in operator_rules if "securitycontextconstraints" in r.get("resources", [])]
+        self.assertEqual(len(scc_rules), 1)
+        self.assertEqual(scc_rules[0]["verbs"], ["use"])
+        self.assertEqual(scc_rules[0]["resourceNames"], ["llm-workload-environment-vcluster"])
 
     def test_crd_retention_policy_and_disabling_crd_rendering(self):
         before = resources()

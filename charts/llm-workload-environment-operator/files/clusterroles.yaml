@@ -599,6 +599,18 @@ rules:
       - get
       - create
       - delete
+  # The operator grants each vCluster environment's syncer service account
+  # use of the chart-shipped llm-workload-environment-vcluster SCC. RBAC
+  # escalation prevention rejects creating that Role unless the operator
+  # itself holds the permission being granted.
+  - apiGroups:
+      - security.openshift.io
+    resources:
+      - securitycontextconstraints
+    resourceNames:
+      - llm-workload-environment-vcluster
+    verbs:
+      - use
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
