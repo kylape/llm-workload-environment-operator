@@ -52,7 +52,7 @@ func TestHyperShiftSchema(t *testing.T) {
 		{"default", LLMWorkloadEnvironmentSpec{}, true},
 		{"hyper", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeHyperShift, HyperShift: &HyperShiftEnvironmentSpec{}}, true},
 		{"hyper-pull-secret", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeHyperShift, HyperShift: &HyperShiftEnvironmentSpec{PullSecret: &corev1.LocalObjectReference{Name: "tenant-pull"}}}, true},
-		{"hyper-empty-pull-secret", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeHyperShift, HyperShift: &HyperShiftEnvironmentSpec{PullSecret: &corev1.LocalObjectReference{}}}, false},
+		{"hyper-empty-pull-secret", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeHyperShift, HyperShift: &HyperShiftEnvironmentSpec{PullSecret: &corev1.LocalObjectReference{}}}, true},
 		{"mode-only", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeHyperShift}, true},
 		{strings.Repeat("a", 51), LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeHyperShift}, true},
 		{strings.Repeat("b", 52), LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeHyperShift}, false},
@@ -60,6 +60,10 @@ func TestHyperShiftSchema(t *testing.T) {
 		{"vcluster", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeVCluster, VCluster: &VClusterEnvironmentSpec{NodeSelector: ptrTo("kubernetes.io/arch=amd64")}}, true},
 		{"vcluster-empty-selector", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeVCluster, VCluster: &VClusterEnvironmentSpec{NodeSelector: ptrTo("")}}, true},
 		{"vcluster-no-options", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeVCluster, VCluster: &VClusterEnvironmentSpec{}}, true},
+		{"namespace", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeNamespace, Namespace: &NamespaceEnvironmentSpec{PullSecret: &corev1.LocalObjectReference{Name: "team-pull"}}}, true},
+		{"namespace-empty-pull-secret", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeNamespace, Namespace: &NamespaceEnvironmentSpec{PullSecret: &corev1.LocalObjectReference{}}}, true},
+		{"namespace-no-options", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeNamespace, Namespace: &NamespaceEnvironmentSpec{}}, true},
+		{"namespace-options-wrong-mode", LLMWorkloadEnvironmentSpec{Mode: EnvironmentModeVCluster, Namespace: &NamespaceEnvironmentSpec{PullSecret: &corev1.LocalObjectReference{Name: "team-pull"}}}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			e := &LLMWorkloadEnvironment{ObjectMeta: metav1.ObjectMeta{Name: test.name, Namespace: "requests"}, Spec: test.spec}

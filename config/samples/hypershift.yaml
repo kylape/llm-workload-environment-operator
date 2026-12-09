@@ -14,9 +14,15 @@ spec:
     size: small
     replicas: 1
     # Optional: use a Docker config Secret from this LWE's namespace instead
-    # of the administrator profile's pull Secret.
+    # of the administrator profile's pull Secret. An empty name ({}) disables
+    # the credential entirely: the HostedCluster is created without
+    # spec.pullSecret and no managed copy is made. Use an empty pullSecret
+    # for mirrored registries and public-registry installs (see
+    # imageDigestMirrorSet below); the default redhat.io release image
+    # requires a credential.
     # pullSecret:
     #   name: hosted-cluster-pull-secret
+    # pullSecret: {}
     imageDigestMirrorSet:
       imageDigestMirrors:
         - source: registry.redhat.io/rhoai

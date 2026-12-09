@@ -233,6 +233,38 @@ func TestHyperShiftUsesLWEPullSecretOverride(t *testing.T) {
 	}
 }
 
+func TestHyperShiftBlankPullSecretDisablesCredential(t *testing.T) {
+	ctx := context.Background()
+	r, e := hyperShiftFixture(t)
+	// Simulate the managed copy from an earlier reconcile (e.g. a profile
+	// switch or an operator upgrade flipping an existing environment to
+	// blank).
+	managed := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "env-test", Name: "hypershift-pull-secret", Annotations: environmentOwnershipAnnotations(e)},
+		Type:       corev1.SecretTypeDockerConfigJson,
+		Data:       map[string][]byte{corev1.DockerConfigJsonKey: []byte(`{"auths":{"example.com":{"auth":"test"}}}`)},
+	}
+	if err := r.Create(ctx, managed); err != nil {
+		t.Fatalf("pre-create managed pull Secret: %v", err)
+	}
+	e.Spec.HyperShift = &envapi.HyperShiftEnvironmentSpec{PullSecret: &corev1.LocalObjectReference{Name: ""}}
+	if _, _, err := r.ensureHyperShift(ctx, e, "env-test"); err != nil {
+		t.Fatalf("reconcile HyperShift with blank pull Secret: %v", err)
+	}
+	// The managed copy is withdrawn for an explicit blank...
+	if err := r.Get(ctx, types.NamespacedName{Namespace: "env-test", Name: "hypershift-pull-secret"}, &corev1.Secret{}); err == nil {
+		t.Fatal("managed pull Secret must be removed for an explicit blank")
+	}
+	// ...and the HostedCluster is created without spec.pullSecret.
+	hc := hyperShiftObject(hostedClusterGVK, "env-test", "cluster")
+	if err := r.Get(ctx, types.NamespacedName{Namespace: "env-test", Name: "cluster"}, hc); err != nil {
+		t.Fatalf("get HostedCluster: %v", err)
+	}
+	if _, found, err := unstructured.NestedMap(hc.Object, "spec", "pullSecret"); err != nil || found {
+		t.Fatalf("HostedCluster must not reference a pullSecret; found=%v err=%v", found, err)
+	}
+}
+
 func boolString(value bool) string {
 	if value {
 		return "true"

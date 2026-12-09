@@ -72,6 +72,11 @@ func main() {
 		ctrl.Log.Error(err, "invalid vCluster node selector configuration")
 		os.Exit(1)
 	}
+	namespacePullSecret, err := environmentcontroller.NamespacePullSecretFromEnv(os.Getenv)
+	if err != nil {
+		ctrl.Log.Error(err, "invalid namespace pull secret configuration")
+		os.Exit(1)
+	}
 	kueueAdmission, err := environmentcontroller.KueueAdmissionConfigFromEnv(os.Getenv)
 	if err != nil {
 		ctrl.Log.Error(err, "invalid Kueue admission configuration")
@@ -143,6 +148,7 @@ func main() {
 		Expiration:           &expiration,
 		GatewayNamespaces:    gatewayNamespaces,
 		VClusterNodeSelector: vClusterNodeSelector,
+		NamespacePullSecret:  namespacePullSecret,
 	}).SetupWithManager(manager); err != nil {
 		ctrl.Log.Error(err, "unable to create controller")
 		os.Exit(1)

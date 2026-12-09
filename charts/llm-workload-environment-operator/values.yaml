@@ -42,6 +42,14 @@ kueue:
 # Empty uses the operator default (openshift-ingress,redhat-ods-applications).
 gatewayNamespaces: []
 
+# Namespace-mode registry access. pullSecret names an administrator-managed
+# Docker config Secret ("namespace/name") copied into every Namespace-mode
+# environment's namespace under the same name, so workload pods can
+# authenticate to private image registries the node's global pull secret
+# cannot pull (e.g. registry.redhat.io/rhaii). The Secret carries the
+# credential data and stays out of this chart. Empty disables the copy.
+namespacePullSecret: ""
+
 # HyperShift and OpenShift Virtualization must already be installed on the host.
 # Profiles contain references to administrator-managed Secrets, never secret data.
 hypershift:

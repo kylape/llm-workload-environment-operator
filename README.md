@@ -45,7 +45,22 @@ Creating this resource provisions:
 
 In `Namespace` mode, the operator also creates a dedicated ServiceAccount in
 the backing namespace. Once Kubernetes has populated its token Secret, the operator
-publishes the base64-encoded kubeconfig in `status.kubeconfig`.
+publishes the base64-encoded kubeconfig in `status.kubeconfig`. When the
+operator is configured with `NAMESPACE_PULL_SECRET` (a `namespace/name`
+reference to an administrator-managed Docker config Secret), it also copies
+that Secret into the backing namespace under the same name: environment
+namespaces carry no ServiceAccount registry credentials of their own, so
+workload pods pulling from private registries the node's global pull secret
+cannot cover (pre-release lanes like `registry.redhat.io/rhaii`) need that
+copy to reference by name. A per-environment override is available as
+`spec.namespace.pullSecret: {name: ...}`: it names a Docker config Secret in
+the LWE's own namespace (the same contract as `spec.hypershift.pullSecret`)
+and takes precedence over the operator-wide default. Set an empty name
+(`pullSecret: {}`) to explicitly disable the credential for this environment
+— no Secret is copied and an operator-owned copy from an earlier reconcile
+is removed. A configured but missing
+source Secret holds the environment in `PullSecretNotAvailable` rather than
+failing it.
 
 In every mode, the published kubeconfig names its context, cluster, and user
 after the LWE's `metadata.name` and sets `current-context` to that name, so

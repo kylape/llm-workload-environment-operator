@@ -10,6 +10,14 @@ The default runtime image is pinned by digest. PipelineRun
 `lwe-expiration-remaining-a28510b-mdtw9` built revision `a28510b` and
 published image digest
 `sha256:475ad695db21ebe1ef2824716914027e31a39e7f50040b85e4fba2c753b35dee`.
+Chart version `0.5.0` adds the optional namespace pull-secret copy: an
+administrator-configured `namespacePullSecret` (env `NAMESPACE_PULL_SECRET`)
+and/or a per-environment `spec.namespace.pullSecret` now provision registry
+credentials into Namespace-mode environment namespaces. The feature lands in
+the runtime image built from this feature's merge, so `0.5.0` ships the
+packaged contract ahead of the pin — deploying it against the pinned
+`a28510b` image is a no-op (the env var is unset by default) until a new
+image is built and pinned by the usual release flow.
 Chart version `0.4.3` packages
 LWE expiration with a remaining-duration column, the per-LWE HostedCluster
 pull-secret override, HyperShift mode, optional Kueue integration, and the existing
@@ -89,6 +97,7 @@ select API Routes and 16-core / 128Gi / 258Gi workers across the A100 pool.
 | `platform` | Empty, `coreweave`, or `openshift`; maps to `PLATFORM` |
 | `hypershift.enabled`, `hypershift.profiles` | Opt-in hosted OpenShift provisioning with administrator-managed profiles and per-worker `workerSizes`; see [setup](../../docs/hypershift.md) |
 | `argocd.namespace` | Host Argo CD namespace for cluster Secrets; empty disables registration |
+| `namespacePullSecret` | Docker config Secret (`namespace/name`) copied into every Namespace-mode environment's namespace under the same name (env `NAMESPACE_PULL_SECRET`), so workload pods can authenticate to private image registries the node's global pull secret cannot pull — e.g. `registry.redhat.io/rhaii` on clusters whose node credential lacks that entitlement. The Secret carries the credential data and stays out of this chart; the copy carries environment ownership annotations and tracks source data changes on reconcile. A per-environment override is available as `spec.namespace.pullSecret` on the LLMWorkloadEnvironment (a Secret in the LWE's own namespace, taking precedence over this default); an explicitly empty name disables the credential for that environment (no copy, and an operator-owned copy from an earlier reconcile is removed). Empty disables the copy |
 | `vcluster.nodeSelector` | Default node selector stamped on vCluster backing namespaces (`openshift.io/node-selector`), constraining all synced host pods — e.g. `kubernetes.io/arch=amd64` on a mixed-architecture host; empty leaves placement unconstrained. Per-environment `spec.vcluster.nodeSelector` on the LLMWorkloadEnvironment overrides this default (explicit empty string selects none) |
 | `expiration.minDuration`, `expiration.maxDuration` | Accepted Go duration bounds mapped to `LWE_MIN_DURATION` and `LWE_MAX_DURATION`; defaults are `15m` and `72h` |
 | `kueue.admissionEnabled` | Main integration switch mapped to `KUEUE_ADMISSION_ENABLED`; defaults to `true` |

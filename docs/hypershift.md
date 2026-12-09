@@ -30,6 +30,18 @@ its managed Secret name. When omitted, the profile Secret remains the source.
 This lets a request use registry credentials without placing credential data in
 the LWE manifest.
 
+Set `pullSecret: {}` (an explicitly empty name) to disable the credential for
+an environment entirely: no Secret is copied, the managed `hypershift-pull-secret`
+is withdrawn, and the HostedCluster is created without `spec.pullSecret`. This
+is the mirrored-registry configuration — pair it with
+`spec.hypershift.imageDigestMirrorSet` (or an anonymously pullable release
+image). Disabling after a cluster is already running removes the managed copy
+while the existing HostedCluster keeps its `pullSecret` reference, so new
+control-plane pods and worker nodes can no longer pull the release image;
+prefer enabling mirrors before switching a running environment to blank. The
+guest cluster's release image requires a credential unless it is mirrored or
+publicly pullable.
+
 Example Helm values for the validated lab configuration:
 
 ```yaml

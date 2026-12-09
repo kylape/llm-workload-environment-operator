@@ -42,6 +42,24 @@ type SNOEnvironmentSpec struct {
 	MaxPods *int32 `json:"maxPods,omitempty"`
 }
 
+// NamespaceEnvironmentSpec holds Namespace-mode options.
+type NamespaceEnvironmentSpec struct {
+	// PullSecret optionally selects a Docker config Secret in the LWE's
+	// namespace. The operator copies it into the environment namespace
+	// under the same name, overriding the operator's configured default
+	// (NAMESPACE_PULL_SECRET); when both are omitted, no credential copy
+	// is made. Set an empty name (`pullSecret: {}` or `name: ""`) to
+	// explicitly disable the credential for this environment: no Secret is
+	// copied, and an operator-owned copy from an earlier reconcile is
+	// removed. Empty-name disabling overrides the operator-wide default.
+	// The reference resolves only in the LWE's own namespace, the same
+	// contract as spec.hypershift.pullSecret: a per-environment credential
+	// policy this environment wants, or that the operator-wide default must
+	// not apply to.
+	// +optional
+	PullSecret *corev1.LocalObjectReference `json:"pullSecret,omitempty"`
+}
+
 // VClusterEnvironmentSpec holds vCluster-mode options.
 type VClusterEnvironmentSpec struct {
 	// NodeSelector overrides the operator's configured default
@@ -67,7 +85,6 @@ const (
 	SNOSizeLarge  SNOSize = "large"
 )
 
-// +kubebuilder:validation:XValidation:rule="!has(self.pullSecret) || size(self.pullSecret.name) > 0",message="pullSecret.name must be set when pullSecret is specified"
 type HyperShiftEnvironmentSpec struct {
 	// Profile selects administrator-managed release, placement and worker sizing.
 	// +kubebuilder:default=default
@@ -87,9 +104,20 @@ type HyperShiftEnvironmentSpec struct {
 	// +kubebuilder:validation:Maximum=100
 	Replicas *int32 `json:"replicas,omitempty"`
 
-	// PullSecret optionally selects a Docker config Secret in the LWE's namespace
-	// for HostedCluster.spec.pullSecret. When omitted, the administrator profile's
-	// pullSecret is used.
+	// PullSecret optionally selects a Docker config Secret in the LWE's
+	// namespace to copy into the managed pull Secret for the HostedCluster.
+	// When omitted, the administrator profile's pullSecret is used. Set an
+	// empty name (`pullSecret: {}` or `name: ""`) to explicitly disable the
+	// credential for this environment: no Secret is copied, the managed
+	// HostedCluster pullSecret is omitted on creation, and an operator-owned
+	// copy from an earlier reconcile is removed. Disabling only affects
+	// creation and the managed copy — an already-provisioned HostedCluster
+	// keeps the pullSecret reference it was created with, and removing the
+	// managed copy makes its future image pulls fail unless the release
+	// image is anonymously pullable or mirrored (see
+	// spec.hypershift.imageDigestMirrorSet). Use an empty pullSecret for
+	// mirrored or public-registry installs; the default redhat.io release
+	// image requires a credential.
 	// +optional
 	PullSecret *corev1.LocalObjectReference `json:"pullSecret,omitempty"`
 
@@ -149,6 +177,7 @@ const (
 
 // +kubebuilder:validation:XValidation:rule="!has(self.hypershift) || self.mode == 'HyperShift'",message="hypershift options require HyperShift mode"
 // +kubebuilder:validation:XValidation:rule="!has(self.sno) || self.mode == 'SNO'",message="sno options require SNO mode"
+// +kubebuilder:validation:XValidation:rule="!has(self.namespace) || self.mode == 'Namespace'",message="namespace options require Namespace mode"
 // +kubebuilder:validation:XValidation:rule="self.mode != 'HyperShift' || (has(self.hypershift) && has(self.hypershift.profile) ? self.hypershift.profile : 'default') == (has(oldSelf.hypershift) && has(oldSelf.hypershift.profile) ? oldSelf.hypershift.profile : 'default')",message="HyperShift profile is immutable"
 // +kubebuilder:validation:XValidation:rule="self.mode != 'HyperShift' || (has(self.hypershift) && has(self.hypershift.size) ? self.hypershift.size : 'small') == (has(oldSelf.hypershift) && has(oldSelf.hypershift.size) ? oldSelf.hypershift.size : 'small')",message="HyperShift size is immutable"
 // +kubebuilder:validation:XValidation:rule="self.mode != 'SNO' || ((!has(self.sno) && !has(oldSelf.sno)) || (has(self.sno) && has(oldSelf.sno) && self.sno == oldSelf.sno))",message="SNO options are immutable"
@@ -164,6 +193,10 @@ type LLMWorkloadEnvironmentSpec struct {
 	// +optional
 	// +kubebuilder:validation:MinLength=1
 	Duration string `json:"duration,omitempty"`
+
+	// Namespace configures a host namespace environment.
+	// +optional
+	Namespace *NamespaceEnvironmentSpec `json:"namespace,omitempty"`
 
 	// HyperShift configures a hosted OpenShift cluster with KubeVirt workers.
 	// +optional

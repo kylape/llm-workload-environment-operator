@@ -130,9 +130,20 @@ spec:
                     type: string
                   pullSecret:
                     description: |-
-                      PullSecret optionally selects a Docker config Secret in the LWE's namespace
-                      for HostedCluster.spec.pullSecret. When omitted, the administrator profile's
-                      pullSecret is used.
+                      PullSecret optionally selects a Docker config Secret in the LWE's
+                      namespace to copy into the managed pull Secret for the HostedCluster.
+                      When omitted, the administrator profile's pullSecret is used. Set an
+                      empty name (`pullSecret: {}` or `name: ""`) to explicitly disable the
+                      credential for this environment: no Secret is copied, the managed
+                      HostedCluster pullSecret is omitted on creation, and an operator-owned
+                      copy from an earlier reconcile is removed. Disabling only affects
+                      creation and the managed copy — an already-provisioned HostedCluster
+                      keeps the pullSecret reference it was created with, and removing the
+                      managed copy makes its future image pulls fail unless the release
+                      image is anonymously pullable or mirrored (see
+                      spec.hypershift.imageDigestMirrorSet). Use an empty pullSecret for
+                      mirrored or public-registry installs; the default redhat.io release
+                      image requires a credential.
                     properties:
                       name:
                         default: ""
@@ -163,9 +174,6 @@ spec:
                     - large
                     type: string
                 type: object
-                x-kubernetes-validations:
-                - message: pullSecret.name must be set when pullSecret is specified
-                  rule: '!has(self.pullSecret) || size(self.pullSecret.name) > 0'
               mode:
                 default: Namespace
                 description: Mode selects a host namespace, vCluster, hosted OpenShift
@@ -179,6 +187,36 @@ spec:
                 x-kubernetes-validations:
                 - message: mode is immutable
                   rule: self == oldSelf
+              namespace:
+                description: Namespace configures a host namespace environment.
+                properties:
+                  pullSecret:
+                    description: |-
+                      PullSecret optionally selects a Docker config Secret in the LWE's
+                      namespace. The operator copies it into the environment namespace
+                      under the same name, overriding the operator's configured default
+                      (NAMESPACE_PULL_SECRET); when both are omitted, no credential copy
+                      is made. Set an empty name (`pullSecret: {}` or `name: ""`) to
+                      explicitly disable the credential for this environment: no Secret is
+                      copied, and an operator-owned copy from an earlier reconcile is
+                      removed. Empty-name disabling overrides the operator-wide default.
+                      The reference resolves only in the LWE's own namespace, the same
+                      contract as spec.hypershift.pullSecret: a per-environment credential
+                      policy this environment wants, or that the operator-wide default must
+                      not apply to.
+                    properties:
+                      name:
+                        default: ""
+                        description: |-
+                          Name of the referent.
+                          This field is effectively required, but due to backwards compatibility is
+                          allowed to be empty. Instances of this type with an empty value here are
+                          almost certainly wrong.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        type: string
+                    type: object
+                    x-kubernetes-map-type: atomic
+                type: object
               sno:
                 description: SNO configures an independent preinstalled Single Node
                   OpenShift VM through the SNO provider.
@@ -231,6 +269,8 @@ spec:
               rule: '!has(self.hypershift) || self.mode == ''HyperShift'''
             - message: sno options require SNO mode
               rule: '!has(self.sno) || self.mode == ''SNO'''
+            - message: namespace options require Namespace mode
+              rule: '!has(self.namespace) || self.mode == ''Namespace'''
             - message: HyperShift profile is immutable
               rule: 'self.mode != ''HyperShift'' || (has(self.hypershift) && has(self.hypershift.profile)
                 ? self.hypershift.profile : ''default'') == (has(oldSelf.hypershift)
