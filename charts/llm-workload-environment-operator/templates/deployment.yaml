@@ -55,6 +55,10 @@ spec:
             - name: GATEWAY_NAMESPACES
               value: {{ .Values.gatewayNamespaces | join "," | quote }}
             {{- end }}
+            {{- if .Values.namespacePullSecret }}
+            - name: NAMESPACE_PULL_SECRET
+              value: {{ .Values.namespacePullSecret | quote }}
+            {{- end }}
           ports:
             - containerPort: 8081
               name: health

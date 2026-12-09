@@ -17,7 +17,8 @@
     "affinity",
     "hypershift",
     "gatewayNamespaces",
-    "vcluster"
+    "vcluster",
+    "namespacePullSecret"
   ],
   "properties": {
     "platform": {
@@ -35,6 +36,12 @@
         "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
         "maxLength": 63
       }
+    },
+    "namespacePullSecret": {
+      "type": "string",
+      "description": "Docker config Secret (namespace/name) copied into every Namespace-mode environment's namespace. Empty disables the copy.",
+      "maxLength": 127,
+      "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$"
     },
     "image": {
       "type": "object",

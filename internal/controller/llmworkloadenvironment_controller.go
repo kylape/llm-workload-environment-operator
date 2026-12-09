@@ -76,7 +76,16 @@ type LLMWorkloadEnvironmentReconciler struct {
 	// annotation on vCluster backing namespaces; the syncer's host pods then
 	// carry it as a nodeSelector. Empty leaves placement unconstrained.
 	VClusterNodeSelector string
-	SNOAPIProbe          func(context.Context, []byte) error
+	// NamespacePullSecret names an administrator-managed Docker config Secret
+	// ("namespace/name") copied into every Namespace-mode environment's
+	// namespace so workload pods can authenticate to private image registries
+	// the node's global pull secret cannot pull. A per-environment
+	// spec.namespace.pullSecret overrides it (resolved in the LWE's own
+	// namespace; an empty override name disables the credential for that
+	// environment). Empty (unset) makes the operator take no position for
+	// environments without an override — it neither copies nor removes.
+	NamespacePullSecret string
+	SNOAPIProbe         func(context.Context, []byte) error
 }
 
 func (r *LLMWorkloadEnvironmentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -186,6 +195,12 @@ func (r *LLMWorkloadEnvironmentReconciler) reconcileEnvironment(
 			return r.notReady(ctx, environment, namespaceName, "ReconciliationFailed", err.Error(), 0, err)
 		}
 		if err := r.ensureNodeViewAccess(ctx, environment, namespaceName); err != nil {
+			return r.notReady(ctx, environment, namespaceName, "ReconciliationFailed", err.Error(), 0, err)
+		}
+		if err := r.ensureNamespacePullSecret(ctx, environment, namespaceName); err != nil {
+			if errors.Is(err, ErrNamespacePullSecretMissing) {
+				return r.notReady(ctx, environment, namespaceName, "PullSecretNotAvailable", err.Error(), 30*time.Second, nil)
+			}
 			return r.notReady(ctx, environment, namespaceName, "ReconciliationFailed", err.Error(), 0, err)
 		}
 	} else if err := r.removeLegacyVClusterAccess(ctx, environment, namespaceName); err != nil {

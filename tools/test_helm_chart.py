@@ -126,6 +126,16 @@ class HelmChartTests(unittest.TestCase):
         env = environment(resources({"vcluster": {"nodeSelector": "kubernetes.io/arch=amd64"}}))
         self.assertEqual(env["VCLUSTER_NODE_SELECTOR"], "kubernetes.io/arch=amd64")
 
+    def test_namespace_pull_secret_env_is_optional(self):
+        # Default: no NAMESPACE_PULL_SECRET env var; Namespace-mode
+        # environments get no registry credential copy.
+        self.assertNotIn("NAMESPACE_PULL_SECRET", environment(resources()))
+        env = environment(resources({"namespacePullSecret": "llm-workload-environment-operator/rhai-pull-secret"}))
+        self.assertEqual(
+            env["NAMESPACE_PULL_SECRET"],
+            "llm-workload-environment-operator/rhai-pull-secret",
+        )
+
     def test_scc_renders_only_with_openshift_security_api(self):
         # On OpenShift (the security API is discoverable) the chart ships the
         # fixed-non-root-UID SCC for vCluster environments.
@@ -185,6 +195,9 @@ class HelmChartTests(unittest.TestCase):
             {"crds": {"create": "false"}},
             {"replicaCount": 0},
             {"argocd": {"namesapce": "typo"}},
+            {"namespacePullSecret": "rhai-pull-secret"},
+            {"namespacePullSecret": "klape-dev/nested/name"},
+            {"namespacePullSecret": "klape-dev/"},
         ]
         for values in invalid:
             with self.subTest(values=values):

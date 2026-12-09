@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 
 	envapi "github.com/kylape/llm-workload-environment-operator/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
@@ -64,11 +65,16 @@ func hyperShiftOptions(e *envapi.LLMWorkloadEnvironment) (string, envapi.HyperSh
 	return profile, size, replicas
 }
 
-func hyperShiftPullSecretReference(e *envapi.LLMWorkloadEnvironment, profile HyperShiftProfile) corev1.SecretReference {
+func hyperShiftPullSecretReference(e *envapi.LLMWorkloadEnvironment, profile HyperShiftProfile) (corev1.SecretReference, bool) {
 	if e.Spec.HyperShift != nil && e.Spec.HyperShift.PullSecret != nil {
-		return corev1.SecretReference{Namespace: e.Namespace, Name: e.Spec.HyperShift.PullSecret.Name}
+		name := strings.TrimSpace(e.Spec.HyperShift.PullSecret.Name)
+		if name == "" {
+			// Explicitly disabled: no credential for this environment.
+			return corev1.SecretReference{}, false
+		}
+		return corev1.SecretReference{Namespace: e.Namespace, Name: name}, true
 	}
-	return profile.PullSecret
+	return profile.PullSecret, true
 }
 
 // Optional provider resources are read without cache-backed watches, allowing
@@ -313,9 +319,8 @@ func hyperShiftResources(e *envapi.LLMWorkloadEnvironment, namespace string, p H
 	id := sha256.Sum256([]byte(e.UID))
 	hc := hyperShiftObject(hostedClusterGVK, namespace, "cluster")
 	hc.SetAnnotations(environmentOwnershipAnnotations(e))
-	hc.Object["spec"] = map[string]interface{}{
+	spec := map[string]interface{}{
 		"release":                      map[string]interface{}{"image": p.ReleaseImage},
-		"pullSecret":                   map[string]interface{}{"name": "hypershift-pull-secret"},
 		"infraID":                      fmt.Sprintf("lwe-%x", id[:6]),
 		"controllerAvailabilityPolicy": "SingleReplica", "infrastructureAvailabilityPolicy": "SingleReplica",
 		"dns":              map[string]interface{}{"baseDomain": fmt.Sprintf("%s-%x.%s", e.Name, id[:5], p.BaseDomain)},
@@ -332,6 +337,10 @@ func hyperShiftResources(e *envapi.LLMWorkloadEnvironment, namespace string, p H
 		},
 		"olmCatalogPlacement": "management",
 	}
+	if _, hasPullSecret := hyperShiftPullSecretReference(e, p); hasPullSecret {
+		spec["pullSecret"] = map[string]interface{}{"name": "hypershift-pull-secret"}
+	}
+	hc.Object["spec"] = spec
 	if p.SSHKey != nil {
 		_ = unstructured.SetNestedMap(hc.Object, map[string]interface{}{"name": "hypershift-ssh-key"}, "spec", "sshKey")
 	}
@@ -378,19 +387,23 @@ func stringMap(values map[string]string) map[string]interface{} {
 }
 
 func (r *LLMWorkloadEnvironmentReconciler) ensureHyperShiftCredentials(ctx context.Context, e *envapi.LLMWorkloadEnvironment, ns string, p HyperShiftProfile, creating bool) error {
-	pullSecretRef := hyperShiftPullSecretReference(e, p)
-	source := &corev1.Secret{}
-	if err := r.hyperShiftReader().Get(ctx, types.NamespacedName{Namespace: pullSecretRef.Namespace, Name: pullSecretRef.Name}, source); err != nil {
-		return err
-	}
-	var auth struct {
-		Auths map[string]json.RawMessage `json:"auths"`
-	}
-	if json.Unmarshal(source.Data[corev1.DockerConfigJsonKey], &auth) != nil || len(auth.Auths) == 0 {
-		return fmt.Errorf("HostedCluster pull Secret must contain a nonempty .dockerconfigjson auths map")
-	}
-	if err := r.ensureHyperShiftSecret(ctx, e, ns, "hypershift-pull-secret", corev1.SecretTypeDockerConfigJson, map[string][]byte{corev1.DockerConfigJsonKey: source.Data[corev1.DockerConfigJsonKey]}, false); err != nil {
-		return err
+	pullSecretRef, hasPullSecret := hyperShiftPullSecretReference(e, p)
+	if hasPullSecret {
+		source := &corev1.Secret{}
+		if err := r.hyperShiftReader().Get(ctx, types.NamespacedName{Namespace: pullSecretRef.Namespace, Name: pullSecretRef.Name}, source); err != nil {
+			return err
+		}
+		var auth struct {
+			Auths map[string]json.RawMessage `json:"auths"`
+		}
+		if json.Unmarshal(source.Data[corev1.DockerConfigJsonKey], &auth) != nil || len(auth.Auths) == 0 {
+			return fmt.Errorf("HostedCluster pull Secret must contain a nonempty .dockerconfigjson auths map")
+		}
+		if err := r.ensureHyperShiftSecret(ctx, e, ns, "hypershift-pull-secret", corev1.SecretTypeDockerConfigJson, map[string][]byte{corev1.DockerConfigJsonKey: source.Data[corev1.DockerConfigJsonKey]}, false); err != nil {
+			return err
+		}
+	} else if err := r.deleteOwnedDockerConfigSecrets(ctx, e, ns); err != nil {
+		return fmt.Errorf("remove HyperShift pull secret: %w", err)
 	}
 	key := &corev1.Secret{}
 	err := r.hyperShiftReader().Get(ctx, types.NamespacedName{Namespace: ns, Name: "hypershift-etcd-key"}, key)

@@ -209,6 +209,7 @@ func runUp(ctx context.Context, args []string) error {
 	mode := fs.String("mode", "Namespace", "environment mode: Namespace, VCluster, HyperShift, or SNO")
 	duration := fs.String("duration", "", "requested lifetime (Go duration syntax, e.g. 2h); empty uses the operator's default")
 	clusterQueue := fs.String("cluster-queue", "", "Kueue ClusterQueue backing the environment; empty uses the CRD default")
+	pullSecret := fs.String("pull-secret", "", "Namespace mode only: name of a Docker config Secret in the environment's namespace to copy into the backing namespace for workload pods (spec.namespace.pullSecret); overrides the operator default. To explicitly disable the credential for an environment, set spec.namespace.pullSecret to an empty name in YAML instead")
 	extraLabels := labelsFlag{}
 	fs.Var(extraLabels, "label", "extra label k=v to stamp on the environment (repeatable)")
 	timeout := fs.Duration("timeout", defaultWaitTimeout, "maximum time to wait for readiness; 0 waits forever")
@@ -264,6 +265,14 @@ func runUp(ctx context.Context, args []string) error {
 			Mode:         environmentMode,
 			Duration:     *duration,
 			ClusterQueue: *clusterQueue,
+		}
+		if *pullSecret != "" {
+			if environmentMode != environmentv1alpha1.EnvironmentModeNamespace {
+				return fmt.Errorf("-pull-secret is only supported in Namespace mode")
+			}
+			environment.Spec.Namespace = &environmentv1alpha1.NamespaceEnvironmentSpec{
+				PullSecret: &corev1.LocalObjectReference{Name: *pullSecret},
+			}
 		}
 		if environment.Labels == nil {
 			environment.Labels = map[string]string{}
