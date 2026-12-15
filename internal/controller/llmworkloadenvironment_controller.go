@@ -278,8 +278,11 @@ func (r *LLMWorkloadEnvironmentReconciler) expirationConfig() ExpirationConfig {
 }
 
 // reconcileExpiration stores an absolute expiration time when a requested duration
-// is first observed or changes. It never slides the timestamp during ordinary
-// reconciles. Invalid updates are recorded, but leave an existing timestamp intact.
+// is first observed or changes. The deadline is always the environment's creation
+// time plus the requested duration, so a duration update reschedules the deadline
+// relative to the original creation, never the moment of the update, and never
+// slides during ordinary reconciles. Invalid updates are recorded, but leave an
+// existing timestamp intact.
 func (r *LLMWorkloadEnvironmentReconciler) reconcileExpiration(ctx context.Context, environment *environmentv1alpha1.LLMWorkloadEnvironment) (bool, error) {
 	requested := environment.Spec.Duration
 	if requested == environment.Status.LastObservedDuration && environment.Status.ExpirationTimestamp != nil {
@@ -299,7 +302,7 @@ func (r *LLMWorkloadEnvironmentReconciler) reconcileExpiration(ctx context.Conte
 
 	before := environment.DeepCopy()
 	now := time.Now()
-	expiresAt := metav1.NewTime(now.Add(duration))
+	expiresAt := metav1.NewTime(expirationAnchor(environment, now).Add(duration))
 	environment.Status.ExpirationTimestamp = &expiresAt
 	environment.Status.ExpirationRemaining = expirationRemaining(now, expiresAt.Time)
 	environment.Status.LastObservedDuration = requested

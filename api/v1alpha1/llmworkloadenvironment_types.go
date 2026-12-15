@@ -160,6 +160,9 @@ type LLMWorkloadEnvironmentSpec struct {
 	Mode EnvironmentMode `json:"mode,omitempty"`
 
 	// Duration is the requested lifetime of the environment, using Go time.Duration syntax.
+	// The lifetime is measured from the environment's creation time, so changing
+	// the duration reschedules the expiration deadline relative to creation
+	// rather than extending it from the moment of the update.
 	// If omitted, the operator uses its configured minimum duration.
 	// +optional
 	// +kubebuilder:validation:MinLength=1
@@ -188,7 +191,8 @@ type LLMWorkloadEnvironmentSpec struct {
 
 type LLMWorkloadEnvironmentStatus struct {
 	// ExpirationTimestamp is the absolute expiration time currently enforced by the operator.
-	// Changing spec.duration updates this timestamp only when the new duration is valid.
+	// It is always the environment's creation time plus the requested duration;
+	// changing spec.duration updates this timestamp only when the new duration is valid.
 	ExpirationTimestamp *metav1.Time `json:"expirationTimestamp,omitempty"`
 
 	// ExpirationRemaining is the rounded-up time until expiration, refreshed by the expiration monitor.

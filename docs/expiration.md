@@ -10,11 +10,15 @@ positive Go duration strings, and the minimum cannot exceed the maximum.
 The operator records the absolute deadline in
 `status.expirationTimestamp`. The `EXPIRES` column in `kubectl get lwe` shows the
 rounded-up remaining duration, refreshed every minute; the absolute deadline
-remains available in status. Ordinary reconciliation does not move the deadline. When
-`spec.duration` changes, a valid value schedules a new deadline from the time of
-the update. An invalid initial duration prevents namespace creation. An invalid
-duration update leaves the existing deadline unchanged and sets
-`ExpirationReady=False`; correcting the duration schedules a new deadline.
+remains available in status. Ordinary reconciliation does not move the deadline.
+The deadline is always measured from the LWE's creation time: when
+`spec.duration` changes, a valid value reschedules the deadline to creation
+plus the new duration, so an update never extends the environment from the
+moment of the change. An update shorter than the environment's age produces a
+deadline in the past, and the LWE expires on the next review. An invalid
+initial duration prevents namespace creation. An invalid duration update
+leaves the existing deadline unchanged and sets `ExpirationReady=False`;
+correcting the duration reschedules the deadline.
 
 An administrator can exempt an LWE by setting this annotation on the LWE:
 
