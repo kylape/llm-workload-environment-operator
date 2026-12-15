@@ -67,6 +67,9 @@ spec:
               duration:
                 description: |-
                   Duration is the requested lifetime of the environment, using Go time.Duration syntax.
+                  The lifetime is measured from the environment's creation time, so changing
+                  the duration reschedules the expiration deadline relative to creation
+                  rather than extending it from the moment of the update.
                   If omitted, the operator uses its configured minimum duration.
                 minLength: 1
                 type: string
@@ -370,7 +373,8 @@ spec:
               expirationTimestamp:
                 description: |-
                   ExpirationTimestamp is the absolute expiration time currently enforced by the operator.
-                  Changing spec.duration updates this timestamp only when the new duration is valid.
+                  It is always the environment's creation time plus the requested duration;
+                  changing spec.duration updates this timestamp only when the new duration is valid.
                 format: date-time
                 type: string
               hostedClusterRef:

@@ -42,10 +42,17 @@ func TestExpirationConfigFromEnv(t *testing.T) {
 func TestReconcileExpiration(t *testing.T) {
 	ctx := context.Background()
 	scheme := testScheme(t)
-	oldExpiry := metav1.NewTime(time.Now().Add(2 * time.Hour))
+	// Whole-second precision mirrors the API server's stored creation timestamp
+	// and keeps the expected deadline exact through the client's JSON round-trip.
+	createdAt := metav1.NewTime(time.Now().Add(-2 * time.Hour).Truncate(time.Second))
+	oldExpiry := metav1.NewTime(createdAt.Add(2 * time.Hour))
 	environment := &environmentv1alpha1.LLMWorkloadEnvironment{
-		ObjectMeta: metav1.ObjectMeta{Name: "sample", Namespace: "requests"},
-		Spec:       environmentv1alpha1.LLMWorkloadEnvironmentSpec{Duration: "5h30m"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "sample",
+			Namespace:         "requests",
+			CreationTimestamp: createdAt,
+		},
+		Spec: environmentv1alpha1.LLMWorkloadEnvironmentSpec{Duration: "5h30m"},
 		Status: environmentv1alpha1.LLMWorkloadEnvironmentStatus{
 			ExpirationTimestamp:  &oldExpiry,
 			LastObservedDuration: "2h",
@@ -62,8 +69,14 @@ func TestReconcileExpiration(t *testing.T) {
 	if err != nil || invalid {
 		t.Fatalf("valid duration update failed: invalid=%t err=%v", invalid, err)
 	}
-	if environment.Status.ExpirationTimestamp == nil || time.Until(environment.Status.ExpirationTimestamp.Time) < 5*time.Hour {
-		t.Fatalf("valid update did not set a new absolute deadline: %#v", environment.Status.ExpirationTimestamp)
+	// The deadline must be rescheduled from the creation time, not the update:
+	// the environment is two hours old, so creation + 5h30m is 3h30m away.
+	wantExpiry := createdAt.Add(5*time.Hour + 30*time.Minute)
+	if environment.Status.ExpirationTimestamp == nil || !environment.Status.ExpirationTimestamp.Time.Equal(wantExpiry) {
+		t.Fatalf("update did not anchor the deadline at creation + duration: got %v, want %v", environment.Status.ExpirationTimestamp, wantExpiry)
+	}
+	if remaining := environment.Status.ExpirationRemaining; remaining != "3h30m" {
+		t.Fatalf("expiration remaining = %q, want 3h30m", remaining)
 	}
 	if environment.Status.LastObservedDuration != "5h30m" {
 		t.Fatalf("last observed duration = %q", environment.Status.LastObservedDuration)
@@ -83,6 +96,77 @@ func TestReconcileExpiration(t *testing.T) {
 	}
 	if condition := apimeta.FindStatusCondition(environment.Status.Conditions, environmentv1alpha1.ExpirationReadyCondition); condition == nil || condition.Status != metav1.ConditionFalse {
 		t.Fatalf("invalid duration did not set ExpirationReady=False: %#v", condition)
+	}
+}
+
+func TestReconcileExpirationAnchorsInitialScheduleAtCreation(t *testing.T) {
+	ctx := context.Background()
+	scheme := testScheme(t)
+	createdAt := metav1.NewTime(time.Now().Add(-90 * time.Minute).Truncate(time.Second))
+	environment := &environmentv1alpha1.LLMWorkloadEnvironment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "anchored",
+			Namespace:         "requests",
+			CreationTimestamp: createdAt,
+		},
+		Spec: environmentv1alpha1.LLMWorkloadEnvironmentSpec{Duration: "5h"},
+	}
+	client := fake.NewClientBuilder().WithScheme(scheme).
+		WithStatusSubresource(environment).
+		WithObjects(environment).
+		Build()
+	config := ExpirationConfig{Minimum: 15 * time.Minute, Maximum: 72 * time.Hour}
+	reconciler := &LLMWorkloadEnvironmentReconciler{Client: client, APIReader: client, Expiration: &config}
+
+	invalid, err := reconciler.reconcileExpiration(ctx, environment)
+	if err != nil || invalid {
+		t.Fatalf("initial schedule failed: invalid=%t err=%v", invalid, err)
+	}
+	wantExpiry := createdAt.Add(5 * time.Hour)
+	if environment.Status.ExpirationTimestamp == nil || !environment.Status.ExpirationTimestamp.Time.Equal(wantExpiry) {
+		t.Fatalf("initial schedule did not anchor the deadline at creation + duration: got %v, want %v", environment.Status.ExpirationTimestamp, wantExpiry)
+	}
+	if remaining := environment.Status.ExpirationRemaining; remaining != "3h30m" {
+		t.Fatalf("expiration remaining = %q, want 3h30m", remaining)
+	}
+}
+
+func TestReconcileExpirationShortenedPastCreationWindow(t *testing.T) {
+	ctx := context.Background()
+	scheme := testScheme(t)
+	createdAt := metav1.NewTime(time.Now().Add(-3 * time.Hour).Truncate(time.Second))
+	oldExpiry := metav1.NewTime(createdAt.Add(24 * time.Hour))
+	environment := &environmentv1alpha1.LLMWorkloadEnvironment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "shortened",
+			Namespace:         "requests",
+			CreationTimestamp: createdAt,
+		},
+		Spec: environmentv1alpha1.LLMWorkloadEnvironmentSpec{Duration: "1h"},
+		Status: environmentv1alpha1.LLMWorkloadEnvironmentStatus{
+			ExpirationTimestamp:  &oldExpiry,
+			LastObservedDuration: "24h",
+		},
+	}
+	client := fake.NewClientBuilder().WithScheme(scheme).
+		WithStatusSubresource(environment).
+		WithObjects(environment).
+		Build()
+	config := ExpirationConfig{Minimum: 15 * time.Minute, Maximum: 72 * time.Hour}
+	reconciler := &LLMWorkloadEnvironmentReconciler{Client: client, APIReader: client, Expiration: &config}
+
+	invalid, err := reconciler.reconcileExpiration(ctx, environment)
+	if err != nil || invalid {
+		t.Fatalf("shortened duration update failed: invalid=%t err=%v", invalid, err)
+	}
+	// creation + 1h is two hours in the past: the environment expires on the
+	// next review instead of getting a fresh hour from the update.
+	wantExpiry := createdAt.Add(time.Hour)
+	if environment.Status.ExpirationTimestamp == nil || !environment.Status.ExpirationTimestamp.Time.Equal(wantExpiry) {
+		t.Fatalf("shortened update did not anchor the deadline at creation + duration: got %v, want %v", environment.Status.ExpirationTimestamp, wantExpiry)
+	}
+	if remaining := environment.Status.ExpirationRemaining; remaining != "0s" {
+		t.Fatalf("expiration remaining = %q, want 0s", remaining)
 	}
 }
 

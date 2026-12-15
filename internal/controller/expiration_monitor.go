@@ -100,6 +100,17 @@ func (r *LLMWorkloadEnvironmentReconciler) apiReader() client.Reader {
 	return r.Client
 }
 
+// expirationAnchor is the instant the requested lifetime is measured from: the
+// environment's creation time. Persisted objects always carry a creation
+// timestamp, but directly constructed ones (tests) may not; a zero timestamp
+// falls back to now.
+func expirationAnchor(environment *environmentv1alpha1.LLMWorkloadEnvironment, now time.Time) time.Time {
+	if environment.CreationTimestamp.IsZero() {
+		return now
+	}
+	return environment.CreationTimestamp.Time
+}
+
 func expirationRemaining(now, expiresAt time.Time) string {
 	remaining := expiresAt.Sub(now)
 	if remaining <= 0 {
