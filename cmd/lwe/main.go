@@ -60,6 +60,10 @@ const (
 	waitInterval = 5 * time.Second
 )
 
+// version is stamped at release time via
+// -ldflags "-X main.version=<git tag>"; "dev" marks local Makefile builds.
+var version = "dev"
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -80,6 +84,8 @@ func main() {
 		run = runDown
 	case "sweep":
 		run = runSweep
+	case "version":
+		run = runVersion
 	case "-h", "--help", "help":
 		usage(os.Stdout)
 		return
@@ -103,11 +109,19 @@ commands:
   kubeconfig  print the environment's kubeconfig (see -output for a file)
   down        delete an environment
   sweep       delete stale CI-owned environments
+  version     print the CLI version
 
 The namespace holding LLMWorkloadEnvironment objects comes from
 -namespace, the LWE_NAMESPACE environment variable, or the kubeconfig's
 current context, in that order.
 `)
+}
+
+// runVersion reports the stamped version; it identifies which release a
+// binary came from when someone files an issue.
+func runVersion(_ context.Context, _ []string) error {
+	fmt.Println(version)
+	return nil
 }
 
 // commonFlags carries the flags every command shares; each command
