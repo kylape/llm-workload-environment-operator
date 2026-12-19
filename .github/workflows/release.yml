@@ -1,0 +1,93 @@
+# Publishes the lwe CLI binaries as a GitHub release. The module is
+# pure Go (CGO_ENABLED=0 everywhere), so all four targets cross-compile
+# on the single-arch ARC runner — no QEMU matrix, no macOS runners.
+#
+# Runs on the ARC fleet like build.yml: container-provisioned
+# toolchain, plain git clone (never actions/checkout), dependencies via
+# the Go module proxy. Publishing needs api.github.com +
+# uploads.github.com, and this cluster's egress list is curated
+# (raw.githubusercontent.com is blocked), so a preflight fails fast
+# rather than four compiles deep. workflow_dispatch runs the same
+# preflight + build without publishing — use it to prove the egress
+# path on real infrastructure before cutting the first tag.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: lwe-operator
+    container: registry.access.redhat.com/ubi9/go-toolset:1.26
+    env:
+      # Job pods have a pids cgroup budget; see build.yml for why the
+      # runtime is capped.
+      GOMAXPROCS: "16"
+    steps:
+      - name: clone
+        run: |
+          set -eu
+          git clone --depth 1 "https://github.com/${{ github.repository }}.git" .
+          git fetch --depth 1 origin "${{ github.sha }}"
+          git checkout --detach FETCH_HEAD
+      - name: egress preflight
+        run: |
+          set -eu
+          # Any HTTP status proves reachability; 000 means no response
+          # at all. The runner agent itself needs api.github.com to
+          # receive jobs, so a failure there is unexpected — but both
+          # are worth a clear error instead of a stack trace later.
+          for host in api.github.com uploads.github.com; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 "https://${host}/" || true)
+            if [ "$code" = "000" ]; then
+              echo "ERROR: https://${host} is unreachable from this runner; release publishing needs it" >&2
+              exit 1
+            fi
+            echo "${host}: HTTP ${code}"
+          done
+      - name: build
+        run: |
+          set -euo pipefail
+          # Tag pushes stamp the tag; a dispatch dry-run stamps its ref.
+          version="${GITHUB_REF_NAME}"
+          mkdir -p dist
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            name="lwe_${version}_${goos}_${goarch}"
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+              go build -trimpath -ldflags "-s -w -X main.version=${version}" \
+              -o "dist/${name}/lwe" ./cmd/lwe
+            tar -czf "dist/${name}.tar.gz" -C "dist/${name}" lwe
+            rm -r "dist/${name}"
+          done
+          sha256sum dist/*.tar.gz > dist/checksums.txt
+          # Smoke-test the one binary this runner can execute; its
+          # output doubles as an ldflags-stamp check.
+          tar -xzf "dist/lwe_${version}_linux_amd64.tar.gz" -O lwe > /tmp/lwe
+          chmod +x /tmp/lwe
+          test "$(/tmp/lwe version)" = "$version"
+      - name: install gh
+        # Pure Go: installs via the module proxy like golangci-lint in
+        # build.yml. Runs in the dry-run too, so the dispatch proves
+        # the whole toolchain path, not just the builds.
+        run: |
+          set -eu
+          GOBIN=/tmp/bin go install github.com/cli/cli/v2/cmd/gh@v2.74.0
+          /tmp/bin/gh --version
+      - name: publish
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A re-run on the same tag must not fail on the existing
+          # release; --clobber replaces the assets in place.
+          /tmp/bin/gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "$GITHUB_REF_NAME" --generate-notes \
+            || /tmp/bin/gh release upload "$GITHUB_REF_NAME" dist/* --clobber
