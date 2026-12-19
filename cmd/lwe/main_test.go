@@ -295,7 +295,9 @@ func TestVersionPrintsStamp(t *testing.T) {
 	os.Stdout = w
 	runErr := runVersion(context.Background(), nil)
 	os.Stdout = stdout
-	w.Close()
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if runErr != nil {
 		t.Fatal(runErr)
 	}
