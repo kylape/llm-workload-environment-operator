@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -278,6 +279,32 @@ func TestWaitReadyFailsOnExpiredEnvironment(t *testing.T) {
 	err := waitReady(context.Background(), c, environment)
 	if err == nil || !strings.Contains(err.Error(), "expired") {
 		t.Fatalf("expected an expiration error, got %v", err)
+	}
+}
+
+func TestVersionPrintsStamp(t *testing.T) {
+	original := version
+	version = "vtest"
+	t.Cleanup(func() { version = original })
+
+	stdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	runErr := runVersion(context.Background(), nil)
+	os.Stdout = stdout
+	w.Close()
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(out)) != "vtest" {
+		t.Fatalf("unexpected version output %q", out)
 	}
 }
 
